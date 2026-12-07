@@ -171,11 +171,27 @@ async function shareCount(id){const rec=D.counts.find(x=>x.id===id),f=countFile(
  mailCount(id)}
 function mailCount(id){const rec=D.counts.find(x=>x.id===id);dlCount(id);setTimeout(()=>{location.href=`mailto:${D.settings.emails.map(encodeURIComponent).join(',')}?subject=${encodeURIComponent(subject(rec))}&body=${encodeURIComponent(mailBody(rec).slice(0,1800))}`},400)}
 /* ---------- STOCK ---------- */
-function vStock(){const low=D.products.filter(p=>estado(p)==='Bajo mínimo').length,sd=D.products.filter(p=>p.stock==null).length;
- let fam='',h=`<h2>Stock actual</h2><article class="grid"><div><small>Productos</small><div class="big">${D.products.length}</div></div><div><small>Bajo mínimo</small><div class="big" style="color:#a33434">${low}</div></div><div><small>Sin dato</small><div class="big">${sd}</div></div><div><button onclick="dlStock()">Descargar Excel</button></div></article><article class="scroll"><table><tr><th>Código</th><th>Producto</th><th class="n">Stock</th><th>Estado</th><th>Actualizado</th></tr>`;
- const lastMod=new Set((D.counts.slice(-1)[0]?.items||[]).filter(isMod).map(i=>i.pid));if(lastMod.size)h=h.replace('<article class="scroll">',`<article><small>En <b>negrita</b>: productos modificados en el último conteo (${fecha(D.counts.slice(-1)[0].end)}).</small></article><article class="scroll">`);
- for(const p of sorted()){if(p.family!==fam){fam=p.family;h+=`<tr><th colspan="5" style="background:#e7f1fb">${E(fam)}</th></tr>`}const e=estado(p);h+=`<tr style="${lastMod.has(p.id)?'font-weight:bold':''}"><td><b>${E(p.code)}</b></td><td>${E(p.name)}</td><td class="n">${p.stock==null?'–':num(p.stock)+' '+E(p.unit)}</td><td><span class="tag ${e==='Bajo mínimo'?'low':e==='OK'?'okk':''}">${e}</span></td><td><small>${fecha(p.updated)}${p.updatedBy?'<br>'+E(p.updatedBy):''}</small></td></tr>`}
- $('out').innerHTML=h+'</table></article>'}
+const CRITICO=500;let stQ='',stCrit=false;
+const esCrit=p=>p.stock!=null&&p.stock<=CRITICO;
+function vStock(){const low=D.products.filter(p=>estado(p)==='Bajo mínimo').length,sd=D.products.filter(p=>p.stock==null).length,cr=D.products.filter(esCrit).length;
+ let h=`<h2>Stock actual</h2><article class="grid"><div><small>Productos</small><div class="big">${D.products.length}</div></div><div><small>Crítico (≤ ${num(CRITICO)})</small><div class="big" style="color:#a33434">${cr}</div></div><div><small>Bajo mínimo</small><div class="big" style="color:#a33434">${low}</div></div><div><small>Sin dato</small><div class="big">${sd}</div></div><div><button onclick="dlStock()">Descargar Excel</button></div></article>`;
+ h+=`<article><div class="grid"><label style="margin:0">Buscar por código<input id="sq_c" placeholder="Ej: ZEKILL 7800" autocomplete="off"></label><label style="margin:0">Buscar por producto<input id="sq_p" placeholder="Ej: bactericida" autocomplete="off"></label></div><label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="sq_cr" type="checkbox" style="width:auto" ${stCrit?'checked':''}> Ver solo críticos (stock de ${num(CRITICO)} hacia abajo)</label><small id="sq_n"></small></article>`;
+ const lm=D.counts.slice(-1)[0];if(lm&&(lm.items||[]).some(isMod))h+=`<article><small>En <b>negrita</b>: productos modificados en el último conteo (${fecha(lm.end)}).</small></article>`;
+ $('out').innerHTML=h+'<article class="scroll" id="stbl"></article>';
+ const qc=$('sq_c'),qp=$('sq_p');[qc.value,qp.value]=stQ.split('\u0001').concat('').slice(0,2);
+ const upd=()=>{stQ=qc.value+'\u0001'+qp.value;stCrit=$('sq_cr').checked;stockTable()};
+ qc.oninput=upd;qp.oninput=upd;$('sq_cr').onchange=upd;stockTable()}
+function stockTable(){
+ const N=x=>String(x??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+ const [c,pq]=stQ.split('\u0001').concat('').map(N);
+ const lastMod=new Set((D.counts.slice(-1)[0]?.items||[]).filter(isMod).map(i=>i.pid));
+ const L=sorted().filter(p=>(!c||N(p.code).includes(c))&&(!pq||N(p.name+' '+p.family).includes(pq))&&(!stCrit||esCrit(p)));
+ if(stCrit)L.sort((a,b)=>a.stock-b.stock);
+ let fam='',h=`<table><tr><th>Código</th><th>Producto</th><th class="n">Stock</th><th>Estado</th><th>Actualizado</th></tr>`;
+ for(const p of L){if(!stCrit&&p.family!==fam){fam=p.family;h+=`<tr><th colspan="5" style="background:#e7f1fb">${E(fam)}</th></tr>`}const e=estado(p),k=esCrit(p);
+  h+=`<tr style="${lastMod.has(p.id)?'font-weight:bold':''}"><td><b>${E(p.code)}</b></td><td>${E(p.name)}${stCrit?'<br><small>'+E(p.family)+'</small>':''}</td><td class="n" style="${k?'color:#a33434;font-weight:bold':''}">${p.stock==null?'–':num(p.stock)+' '+E(p.unit)}</td><td>${k?'<span class="tag low">Crítico</span>':''}<span class="tag ${e==='Bajo mínimo'?'low':e==='OK'?'okk':''}">${e}</span></td><td><small>${fecha(p.updated)}${p.updatedBy?'<br>'+E(p.updatedBy):''}</small></td></tr>`}
+ if(!L.length)h+=`<tr><td colspan="5">Ningún producto coincide con la búsqueda.</td></tr>`;
+ $('stbl').innerHTML=h+'</table>';$('sq_n').textContent=`${L.length} de ${D.products.length} productos`}
 /* ---------- HISTORIAL ---------- */
 function vHist(){let h=`<h2>Historial de conteos</h2>`;if(!D.counts.length)h+='<article>Todavía no hay conteos finalizados.</article>';
  for(const c of [...D.counts].reverse()){const m=c.items.filter(i=>i.before==null||i.after!==i.before).length;h+=`<article><b>${fecha(c.end)}</b> · ${E(c.responsable)} · ${E(c.base)}<br><small>Inicio ${fecha(c.start)} · ${c.items.length} cargados · ${m} con modificación</small><br><button class="sec" onclick="dlCount('${c.id}')">Excel</button><button onclick="shareCount('${c.id}')">Compartir</button><button class="sec" onclick="mailCount('${c.id}')">Correo</button><details><summary>Ver detalle</summary><div class="scroll"><table><tr><th>Código</th><th class="n">Anterior</th><th class="n">Contado</th><th>Hora</th></tr>${(c.all||c.items).map(i=>`<tr style="${isMod(i)?'font-weight:bold':'color:#59677a'}"><td>${E(i.code)}</td><td class="n">${i.before==null?'–':num(i.before)}</td><td class="n">${num(i.after)} ${E(i.unit)}</td><td><small>${i.notCounted?'No contado':fecha(i.time)}</small></td></tr>`).join('')}</table></div></details></article>`}
